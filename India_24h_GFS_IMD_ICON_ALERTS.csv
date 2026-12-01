@@ -1,2 +1,4 @@
 state,district,rain_gfs_mm,imd_mean_mm,bias_factor,rain_gfs_bc_mm,rain_icon_mm,alert_gfs_raw,alert_gfs_bc,alert_icon,gfs_cal_factor,gfs_cal_threshold_mm,gfs_cal_samples,rain_gfs_cal_mm,alert_gfs_cal,date,cycle_utc
-Andaman & Nicobar,Nicobar,10.625,0.0,0.3,3.1875,0.0,MODERATE,NO ALERT,NO ALERT,0.25,12.0,46,10.625,MODERATE,20261201,06
+Andaman & Nicobar,Nicobar,17.125,0.0,0.3,5.1375,0.0,MODERATE,NO ALERT,NO ALERT,0.25,12.0,46,4.28125,NO ALERT,20261201,12
+Tamil Nadu,Chennai,11.8125,0.0,0.3,3.5437499999999997,0.0,MODERATE,NO ALERT,NO ALERT,0.25,12.0,7,11.8125,MODERATE,20261201,12
+Tamil Nadu,Nagapattinam,12.34375,4.403449445467902,0.35673514494929837,4.403449445467902,0.0,MODERATE,NO ALERT,NO ALERT,0.7765552926159088,12.0,12,9.585604393227625,NO ALERT,20261201,12
