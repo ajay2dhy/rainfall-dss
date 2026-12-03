@@ -45,11 +45,12 @@ WATERSHED_SHP = os.path.join(HYDRO_DATA_DIR, "Watershed.shp")
 
 IMD_DIR = "IMD_Rainfall"
 IMD_REALTIME_DIR = os.path.join(IMD_DIR, "realtime_rain")
-GFS_DIR = "GFS_TMP"
-ICON_DIR = "ICON_TMP"
+LOCAL_WORK_ROOT = r"D:\RAINFALL_FORECAST_INDIA" if os.path.exists("D:\\") else os.path.join(os.environ.get("LOCALAPPDATA", "."), "RAINFALL_FORECAST_INDIA")
+GFS_DIR = os.path.join(LOCAL_WORK_ROOT, "GFS_TMP")
+ICON_DIR = os.path.join(LOCAL_WORK_ROOT, "ICON_TMP")
 # OUTPUT_DIR = "FINAL_OUTPUT"
 OUTPUT_DIR = "."
-ARCHIVE_OUTPUT_DIR = os.path.abspath(os.path.join("..", "ARCHIVE_DATA"))
+ARCHIVE_OUTPUT_DIR = os.path.join(LOCAL_WORK_ROOT, "ARCHIVE_DATA")
 DAILY_VERIFICATION_CSV = "India_Daily_GFS_IMD_Rainfall_Verification.csv"
 DISTRICT_DAILY_VERIFICATION_ALIAS_CSV = (
     "India_Daily_GFS_IMD_District_Verification.csv"
@@ -69,8 +70,8 @@ DISTRICT_WATERSHED_CROSSWALK_CSV = "India_District_Watershed_Crosswalk.csv"
 CROSSWALK_AREA_CRS = "EPSG:6933"
 CROSSWALK_MIN_AREA_SQKM = 0.01
 DAILY_ARCHIVE_MAX_VALID_DATES_BY_UNIT = {
-    "district": 365,
-    "subbasin": 365,
+    "district": 180,
+    "subbasin": 180,
     "watershed": 18
 }
 CSV_FLOAT_FORMAT = "%.4f"
@@ -2078,8 +2079,7 @@ daily_verification_outputs = {
     "district": update_daily_verification_archive(
         final_df,
         "district",
-        DAILY_VERIFICATION_CSV,
-        mirror_csv=DISTRICT_DAILY_VERIFICATION_ALIAS_CSV
+        DAILY_VERIFICATION_CSV
     )
 }
 three_hour_archive_outputs = {
