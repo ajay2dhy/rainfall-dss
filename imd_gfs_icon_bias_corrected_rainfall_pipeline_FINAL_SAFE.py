@@ -14,6 +14,7 @@ Models  : GFS (IMD bias-corrected) + ICON (raw, optional)
 # ------------------------------------------------------------------
 
 import os
+import bz2
 import glob
 import shutil
 import time
@@ -48,6 +49,8 @@ IMD_REALTIME_DIR = os.path.join(IMD_DIR, "realtime_rain")
 LOCAL_WORK_ROOT = r"D:\RAINFALL_FORECAST_INDIA" if os.path.exists("D:\\") else os.path.join(os.environ.get("LOCALAPPDATA", "."), "RAINFALL_FORECAST_INDIA")
 GFS_DIR = os.path.join(LOCAL_WORK_ROOT, "GFS_TMP")
 ICON_DIR = os.path.join(LOCAL_WORK_ROOT, "ICON_TMP")
+ICON_GRID_MAP_PATH = os.path.join(LOCAL_WORK_ROOT, "icon_india_grid_map.npz")
+_ICON_GRID_CACHE = None
 # OUTPUT_DIR = "FINAL_OUTPUT"
 OUTPUT_DIR = "."
 ARCHIVE_OUTPUT_DIR = os.path.join(LOCAL_WORK_ROOT, "ARCHIVE_DATA")
@@ -405,60 +408,133 @@ def read_gfs_tp(grib):
     return da
 
 
-def download_icon_safe(base_date, fh, out_dir):
+def get_latest_icon_cycle(base_date):
     """
-    Safe ICON downloader with fallback:
-    - tries 12 UTC then 00 UTC
-    - tries today then yesterday
-    - never crashes pipeline
+    Find the latest complete ICON cycle (both fh003 and fh048 available)
+    checking today and yesterday across 12 UTC and 00 UTC.
     """
     ICON_RUN_HOURS = ["12", "00"]
     DATE_CANDIDATES = [
         base_date,
         (datetime.strptime(base_date, "%Y%m%d") - timedelta(days=1)).strftime("%Y%m%d")
     ]
-
     for date in DATE_CANDIDATES:
         for run_hour in ICON_RUN_HOURS:
-            fname = (
-                f"icon_global_icosahedral_single-level_"
-                f"{date}{run_hour}_{fh:03d}_APCP.grib2"
-            )
-            url = f"{ICON_BASE_URL}/{run_hour}/tot_prec/{fname}"
-            path = os.path.join(out_dir, fname)
+            ok = True
+            for check_fh in (FORECAST_HOURS[0], FORECAST_HOURS[-1]):
+                fname = (
+                    f"icon_global_icosahedral_single-level_"
+                    f"{date}{run_hour}_{check_fh:03d}_TOT_PREC.grib2.bz2"
+                )
+                url = f"{ICON_BASE_URL}/{run_hour}/tot_prec/{fname}"
+                try:
+                    r = requests.head(url, timeout=10, allow_redirects=True)
+                    if r.status_code != 200:
+                        ok = False
+                        break
+                except requests.RequestException:
+                    ok = False
+                    break
+            if ok:
+                return date, run_hour
+    return None, None
 
+
+def download_icon_safe(base_date, fh, out_dir, fixed_cycle=None):
+    """
+    Safe ICON downloader with fallback:
+    - downloads compressed _TOT_PREC.grib2.bz2 from DWD opendata
+    - decompresses to .grib2 in out_dir
+    - never crashes pipeline
+    """
+    if fixed_cycle and fixed_cycle[0] and fixed_cycle[1]:
+        candidates = [fixed_cycle]
+    else:
+        ICON_RUN_HOURS = ["12", "00"]
+        DATE_CANDIDATES = [
+            base_date,
+            (datetime.strptime(base_date, "%Y%m%d") - timedelta(days=1)).strftime("%Y%m%d")
+        ]
+        candidates = [(d, h) for d in DATE_CANDIDATES for h in ICON_RUN_HOURS]
+
+    for date, run_hour in candidates:
+        bz2_name = (
+            f"icon_global_icosahedral_single-level_"
+            f"{date}{run_hour}_{fh:03d}_TOT_PREC.grib2.bz2"
+        )
+        grib_name = bz2_name[:-4]
+        url = f"{ICON_BASE_URL}/{run_hour}/tot_prec/{bz2_name}"
+        path = os.path.join(out_dir, grib_name)
+
+        for attempt in range(1, 4):
             try:
-                r = requests.get(url, stream=True, timeout=30)
-            except requests.RequestException as exc:
-                print(f"ICON request failed -> fh{fh:03d}: {exc}")
-                continue
-
-            if r.status_code == 200:
-                with open(path, "wb") as f:
-                    for c in r.iter_content(8192):
-                        f.write(c)
-                print(f"ICON OK -> {date} {run_hour} fh{fh:03d}")
-                return path
+                r = requests.get(url, timeout=(15, 60))
+                if r.status_code == 200:
+                    data = bz2.decompress(r.content)
+                    with open(path, "wb") as f:
+                        f.write(data)
+                    print(f"ICON OK -> {date} {run_hour} fh{fh:03d}")
+                    return path
+                break
+            except (requests.RequestException, OSError) as exc:
+                if attempt < 3:
+                    time.sleep(2 * attempt)
+                else:
+                    print(f"ICON request failed -> fh{fh:03d}: {exc}")
 
     print(f"ICON missing -> fh{fh:03d} (skipped)")
     return None
 
 
+def _load_icon_grid_map():
+    global _ICON_GRID_CACHE
+    if _ICON_GRID_CACHE is None:
+        if not os.path.exists(ICON_GRID_MAP_PATH):
+            raise FileNotFoundError(
+                f"ICON grid map missing at {ICON_GRID_MAP_PATH}"
+            )
+        npz = np.load(ICON_GRID_MAP_PATH)
+        _ICON_GRID_CACHE = {
+            "lats": npz["target_lats"],
+            "lons": npz["target_lons"],
+            "indices": npz["grid_cell_indices"],
+            "total_cells": int(npz["total_cells"]),
+        }
+    return _ICON_GRID_CACHE
+
+
 def read_icon_tp(grib):
     remove_cfgrib_indexes(grib)
 
-    ds = xr.open_dataset(
+    with xr.open_dataset(
         grib,
         engine="cfgrib",
         backend_kwargs={"filter_by_keys": {"shortName": "tp"}}
-    )
-    da = ds["tp"].rio.write_crs("EPSG:4326")
+    ) as ds:
+        raw_tp = ds["tp"]
+        if "latitude" in raw_tp.coords and "longitude" in raw_tp.coords:
+            da = raw_tp.load().rio.write_crs("EPSG:4326")
+            if da.longitude.max() > 180:
+                da = da.assign_coords(
+                    longitude=((da.longitude + 180) % 360) - 180
+                ).sortby("longitude")
+            return da
 
-    if da.longitude.max() > 180:
-        da = da.assign_coords(
-            longitude=((da.longitude + 180) % 360) - 180
-        ).sortby("longitude")
+        vals = raw_tp.values
 
+    grid_map = _load_icon_grid_map()
+    if vals.shape[0] != grid_map["total_cells"]:
+        raise ValueError(
+            f"Unexpected ICON cell count {vals.shape[0]} != {grid_map['total_cells']}"
+        )
+
+    regridded = vals[grid_map["indices"]].astype(np.float32)
+    da = xr.DataArray(
+        regridded,
+        coords={"latitude": grid_map["lats"], "longitude": grid_map["lons"]},
+        dims=["latitude", "longitude"],
+        name="tp"
+    ).rio.write_crs("EPSG:4326")
     return da
 
 
@@ -1936,8 +2012,17 @@ prev_tp = None
 prev_file = None
 prev_hr = None
 
+icon_date, icon_cycle = get_latest_icon_cycle(DATE)
+if icon_date and icon_cycle:
+    print(f"ICON Forecast -> {icon_date} | Cycle {icon_cycle} UTC")
+else:
+    print("ICON Forecast -> no complete cycle available (will skip)")
+
 for fh in FORECAST_HOURS:
-    f = download_icon_safe(DATE, fh, ICON_DIR)
+    if not (icon_date and icon_cycle):
+        print(f"ICON missing -> fh{fh:03d} (skipped)")
+        continue
+    f = download_icon_safe(DATE, fh, ICON_DIR, fixed_cycle=(icon_date, icon_cycle))
 
     if f is None:
         continue
