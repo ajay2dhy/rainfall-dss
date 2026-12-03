@@ -2,10 +2,10 @@
 setlocal
 cd /d "G:\My Drive\RAINFALL_FORECAST_INDIA\rainfall_web"
 
-call :main > run_details.txt 2>&1
-set EXITCODE=%ERRORLEVEL%
-type run_details.txt
-exit /b %EXITCODE%
+if "%~1"=="__INNER__" goto main
+
+powershell -NoProfile -ExecutionPolicy Bypass -Command "& { cmd.exe /c '\"%~f0\" __INNER__ 2>&1' | Tee-Object -FilePath 'run_details.txt'; exit $LASTEXITCODE }"
+exit /b %ERRORLEVEL%
 
 :main
 echo =====================================
@@ -43,7 +43,7 @@ if errorlevel 1 (
 
 echo.
 echo [Step 3] Running rainfall pipeline...
-python imd_gfs_icon_bias_corrected_rainfall_pipeline_FINAL_SAFE.py
+python -u imd_gfs_icon_bias_corrected_rainfall_pipeline_FINAL_SAFE.py
 if errorlevel 1 (
     echo ERROR: Python rainfall pipeline failed.
     goto fail
