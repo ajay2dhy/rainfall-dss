@@ -1,1 +1,2 @@
 state,district,rain_gfs_mm,imd_mean_mm,bias_factor,rain_gfs_bc_mm,rain_icon_mm,alert_gfs_raw,alert_gfs_bc,alert_icon,gfs_cal_factor,gfs_cal_threshold_mm,gfs_cal_samples,rain_gfs_cal_mm,alert_gfs_cal,date,cycle_utc
+Jammu And Kashmir,Kupwara,10.6875,2.067847021847759,0.3,3.20625,0.0,MODERATE,NO ALERT,NO ALERT,1.0239074763142366,12.0,11,10.6875,MODERATE,20261219,12
